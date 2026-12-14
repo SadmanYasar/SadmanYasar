@@ -2538,10 +2538,11 @@
   "2026-12-10": 13,
   "2026-12-11": 1,
   "2026-12-12": 0,
-  "2026-12-13": 0
+  "2026-12-13": 5,
+  "2026-12-14": 0
  },
- "contributions_all_time": 7809,
- "contributions_this_year": 3132,
+ "contributions_all_time": 7814,
+ "contributions_this_year": 3137,
  "created_at": "2020-06-27T20:55:14Z",
  "followers": 38,
  "login": "SadmanYasar",
@@ -2594,8 +2595,8 @@
    "url": "https://github.com/SadmanYasar/3D-cat-art-museum"
   }
  ],
- "prs_merged": 95,
- "prs_total": 100,
+ "prs_merged": 96,
+ "prs_total": 101,
  "repos": [
   {
    "description": "Keep track of orders and quickly create CSV files using autofill from text input.",
@@ -2948,6 +2949,28 @@
    "name": "Project-Mayhem",
    "stars": 2,
    "url": "https://github.com/SadmanYasar/Project-Mayhem"
+  },
+  {
+   "description": "",
+   "forks": 0,
+   "languages": [
+    "Jupyter Notebook"
+   ],
+   "name": "gpu-accelerated-regression",
+   "stars": 1,
+   "url": "https://github.com/SadmanYasar/gpu-accelerated-regression"
+  },
+  {
+   "description": "Pixelcore isometric Three.js Japanese night city cat demo with Forma-3D and Gaussian splats",
+   "forks": 0,
+   "languages": [
+    "JavaScript",
+    "CSS",
+    "HTML"
+   ],
+   "name": "midnight-whiskers-pixelcore",
+   "stars": 1,
+   "url": "https://github.com/SadmanYasar/midnight-whiskers-pixelcore"
   },
   {
    "description": "GitOps configuration repository for The Project (Exercise 4.10)",
@@ -3762,8 +3785,8 @@
    "url": "https://github.com/SadmanYasar/SadmanYasar17"
   }
  ],
- "stars": 110,
- "streak_current": 0,
+ "stars": 112,
+ "streak_current": 1,
  "streak_longest": 46,
  "years": [
   2020,

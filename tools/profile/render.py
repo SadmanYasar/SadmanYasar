@@ -437,11 +437,12 @@ def main():
         for idx, (_, btn, label, _) in enumerate(LINKS)
     ]
 
+    # (x, y_start, rise_dist, max_radius, phase_01, sway_phase) — strictly periodic endless form-rise-fade cycles!
     bubbles = [
-        (78, 250, 12, 0.0), (168, 490, 9, 1.3), (310, 180, 14, 2.4),
-        (540, 290, 10, 3.7), (748, 430, 13, 4.9), (640, 620, 8, 5.6),
-        (110, 880, 11, 0.8), (430, 990, 13, 2.1), (720, 1110, 10, 4.1),
-        (260, 1190, 9, 5.2), (610, 810, 11, 1.9),
+        (78, 300, 190, 12, 0.00, 0.0), (168, 560, 210, 9, 0.22, 1.3), (310, 270, 170, 14, 0.44, 2.4),
+        (540, 360, 200, 10, 0.61, 3.7), (748, 520, 220, 13, 0.78, 4.9), (640, 680, 180, 8, 0.89, 5.6),
+        (110, 960, 180, 11, 0.12, 0.8), (430, 1100, 200, 13, 0.35, 2.1), (720, 1210, 190, 10, 0.56, 4.1),
+        (260, 1320, 180, 9, 0.72, 5.2), (610, 940, 170, 11, 0.86, 1.9),
     ]
 
     f_zzz = load_font("PlusJakartaSans-Bold.ttf", 14)
@@ -499,23 +500,39 @@ def main():
         frame = Image.alpha_composite(frame, fx_layer)
         frame.alpha_composite(kitten_frames[s_idx], dest=(664, 560 + Y_SHIFT))
 
-        # 5. Native iridescent soap bubbles continuously rising + drifting bubbles across the whole canvas
-        bub_y1 = int(Y_SHIFT - frac * 140)
-        bub_x = int(round(8 * math.sin(t)))
-        # Fade wrap so bubbles rise smoothly
-        b_alpha = ImageEnhance.Brightness(layer_bubbles.getchannel("A")).enhance(math.sin(frac * math.pi))
-        bub_fade = layer_bubbles.copy()
-        bub_fade.putalpha(b_alpha)
-        frame.alpha_composite(bub_fade, dest=(bub_x, bub_y1))
+        # 5. Seamless 2-phase cross-fading iridescent soap bubbles (ZERO gap, ZERO snap on wrap!)
+        for b_phase in (0.0, 0.5):
+            u_b = (frac + b_phase) % 1.0
+            fade_b = math.sin(u_b * math.pi) ** 1.15
+            bub_y = int(round(Y_SHIFT + 40 - u_b * 180))
+            bub_x = int(round(8 * math.sin((u_b + b_phase) * 2 * math.pi)))
+            b_alpha = ImageEnhance.Brightness(layer_bubbles.getchannel("A")).enhance(fade_b)
+            bub_fade = layer_bubbles.copy()
+            bub_fade.putalpha(b_alpha)
+            frame.alpha_composite(bub_fade, dest=(bub_x, bub_y))
 
+        # 5a. Periodic forming -> rising -> disappearing bubbles (exact period = 1.0 across N_FRAMES)
         bub_layer = Image.new("RGBA", (W, TOTAL_H), (0, 0, 0, 0))
         bdraw = ImageDraw.Draw(bub_layer)
-        for bx, by0, r, ph in bubbles:
-            y = int((by0 - frac * 280) % TOTAL_H)
-            x = int(bx + 10 * math.sin(t + ph))
-            bdraw.ellipse([x - r, y - r, x + r, y + r], fill=(186, 238, 255, 80), outline=(255, 255, 255, 225), width=2)
-            sr = max(2, r // 3)
-            bdraw.ellipse([x - r // 2, y - r // 2, x - r // 2 + sr, y - r // 2 + sr], fill=(255, 255, 255, 240))
+        for bx, y_start, rise_dist, r_max, ph01, sway_ph in bubbles:
+            u = (frac + ph01) % 1.0
+            fade = math.sin(u * math.pi) ** 1.1
+            if fade < 0.04:
+                continue
+            r = max(2, int(round(r_max * (0.25 + 0.75 * math.sqrt(math.sin(u * math.pi))))))
+            y = int(round(y_start - u * rise_dist))
+            x = int(round(bx + 10 * math.sin(2 * math.pi * u + sway_ph)))
+            bdraw.ellipse(
+                [x - r, y - r, x + r, y + r],
+                fill=(186, 238, 255, int(85 * fade)),
+                outline=(255, 255, 255, int(230 * fade)),
+                width=2 if r >= 7 else 1,
+            )
+            sr = max(1, r // 3)
+            bdraw.ellipse(
+                [x - r // 2, y - r // 2, x - r // 2 + sr, y - r // 2 + sr],
+                fill=(255, 255, 255, int(245 * fade)),
+            )
         frame = Image.alpha_composite(frame, bub_layer)
 
         # 5b. Pass 2 Shader (Dreamy PS2 Bloom + Soft Dome Lens Flare) applied after sprites, before foreground UI!

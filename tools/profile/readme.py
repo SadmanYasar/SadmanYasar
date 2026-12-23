@@ -9,7 +9,7 @@ from render import LINKS, ROOT, STACK, STATS, ops
 README = ROOT / "README.md"
 
 
-def img(name, alt, width="100%", ext="svg"):
+def img(name, alt, width="100%", ext="gif"):
     return f'<img src="./assets/{name}.{ext}" alt="{escape(alt)}" width="{width}" align="top">'
 
 
@@ -23,27 +23,24 @@ def linked(url, image):
 
 
 def brief(stats):
-    # 19.8% x 5 = 99% and 49.8% x 2 = 99.6% prevents subpixel wrapping on odd-width mobile screens
-    links = "".join(linked(url, img(name, label, "19.8%")) for name, _, label, url in LINKS)
+    links = "".join(linked(url, img(name, label, "20%")) for name, _, label, url in LINKS)
     cards = [
-        linked(url, img(f"op-{i + 1}", f"{title}: {desc}", "49.8%"))
+        linked(url, img(f"op-{i + 1}", f"{title}: {desc}", "50%"))
         for i, (title, desc, _, url) in enumerate(ops(stats))
     ]
-    hero_row = (
-        img("cat_idle", "3D Blue-Eyed Persian Cat Operative (Idle Animation)", "49.8%", ext="gif")
-        + img("header_loadout", "Loadout // Tech Stack", "49.8%")
-    )
     return "\n".join([
         '<div align="center">',
-        img("header_top", "PROFILE — Sadman Yasar Sayem, Codec 140.15"),
-        hero_row,
+        img(
+            "hero_top",
+            f"SADMAN YASAR SAYEM — 2000s PS2 Frutiger Aero Aquatic Atrium | "
+            f"{stats.get('followers', 0):,} followers, {stats.get('stars', 0):,} stars, "
+            f"{stats.get('prs_merged', 0):,} PRs merged, {stats.get('contributions_all_time', 0):,} commits",
+        ),
+        img("hero_bot", "Animated PS2 Low-Poly Cats by the Turquoise Canal"),
         links,
-        img("record", f"Live Telemetry: {stats.get('followers', 0):,} followers, {stats.get('stars', 0):,} stars, "
-                      f"{stats.get('prs_merged', 0):,} PRs merged, {stats.get('contributions_all_time', 0):,} commits (incl. private)"),
-        img("city", "Soliton Radar: 52-Week Activity Matrix"),
+        img("city", "Aqua Tile Matrix: 52-Week Activity"),
         *pairs(cards),
-        img("stack", "Equipment / Tech Stack: " + "; ".join(f"{k}: {v}" for k, v in STACK)),
-        img("footer", "Codec 140.15 // Auto-synced daily by GitHub Actions."),
+        img("stack_footer", "2027 Toolkit: " + "; ".join(f"{k}: {v}" for k, v in STACK)),
         "</div>",
     ])
 

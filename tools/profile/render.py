@@ -1,46 +1,55 @@
-"""Render data/stats.json into a Metal Gear Solid Survival Viewer SVG + 3D Idle Cat GIF suite."""
+"""Render data/stats.json into a full-bleed 3D-perspective animated 2000s PS2 Frutiger Aero GIF stack.
 
-import base64
-import io
+Features:
+- Nano Banana unstacked RGBA layers (clean atrium background, individual PS2 cats, overhead goldfish)
+- Independent repeating character animation cycles (tabby alert tilt/breath, calico sleep breath,
+  kitten paw-dip + synced water ripples, goldfish diagonal tube swim)
+- True 3D perspective homography (PIL Image.Transform.PERSPECTIVE) projecting live stats onto the
+  left/right curved glass balcony walls and projecting the 52-week heatmap onto the turquoise canal
+- Clickable 3D-rotated floating Aqua icon buttons & 3D-tilted translucent glass project plaques
+"""
+
 import json
 import math
 from datetime import date, timedelta
 from pathlib import Path
-from xml.sax.saxutils import escape
 
-from fontTools.subset import Options, Subsetter
-from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+import numpy as np
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+from shaders import AeroPostProcessor, draw_tunnel_flow, sway_trees_bolted
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 FONTS = Path(__file__).parent / "fonts"
 DATA = Path(__file__).parent / "data"
+LAYERS = ASSETS / "layers"
 STATS = DATA / "stats.json"
-MGS_CAT_3D = DATA / "mgs_cat_3d.jpg"
-
-# Metal Gear Solid Tactical Olive / Codec Amber Palette
-BG = "#11140E"
-BG_DARK = "#0A0C08"
-PANEL = "#1A1E15"
-GRID = "#262C1F"
-BORDER = "#4B533C"
-TEXT = "#E6E4D5"
-MUTED = "#8E967C"
-CREAM_SEL = "#EAE2BE"
-DARK_INK = "#11140E"
-AMBER = "#E39856"
-OLIVE = "#7D8760"
-GREEN = "#88B86A"
 
 W = 840
+Y_SHIFT = 40
+HERO_H = 776
+LINK_H = 68
+CITY_H = 178
+OP_H = 98
+STACK_H = 186
+TOTAL_H = HERO_H + LINK_H + CITY_H + OP_H * 2 + STACK_H  # 1404
+
+N_FRAMES = 18
+FRAME_MS = 95
+
+INK = (8, 51, 68, 255)
+INK_SOFT = (28, 78, 100, 255)
+AQUA = (2, 132, 199, 255)
+LEAF = (21, 128, 61, 255)
+WHITE = (255, 255, 255, 255)
 
 LINKS = [
-    ("link-portfolio", "A", "PORTFOLIO", "https://www.sadmanyasar.site"),
-    ("link-github", "B", "GITHUB", "https://github.com/SadmanYasar"),
-    ("link-linkedin", "X", "LINKEDIN", "https://www.linkedin.com/in/sadman-yasar-sayem"),
-    ("link-blog", "Y", "BLOG", "https://www.sadmanyasar.site"),
-    ("link-email", "ST", "EMAIL", "mailto:sadmanyasarsayem@gmail.com"),
+    ("link-portfolio", "01", "PORTFOLIO", "https://www.sadmanyasar.site"),
+    ("link-github", "02", "GITHUB", "https://github.com/SadmanYasar"),
+    ("link-linkedin", "03", "LINKEDIN", "https://www.linkedin.com/in/sadman-yasar-sayem"),
+    ("link-blog", "04", "BLOG", "https://www.sadmanyasar.site"),
+    ("link-email", "05", "EMAIL", "mailto:sadmanyasarsayem@gmail.com"),
 ]
 
 OPS_BRIEFS = {
@@ -52,190 +61,97 @@ OPS_BRIEFS = {
 
 STACK = [
     ("LANGUAGES", "TypeScript, JavaScript, Python, Go, SQL (PostgreSQL)"),
-    ("FRONTEND", "React, Next.js (App Router), React Native, Flutter, Three.js"),
+    ("FRONTEND/3D", "React, Next.js, React Native, Flutter, Three.js, WebGL"),
     ("BACKEND", "Node.js, Express, REST APIs, GraphQL, PostgreSQL, MongoDB, Redis"),
-    ("CLOUD/OPS", "AWS (SES, Lightsail), GCP (GKE), DigitalOcean, Docker, GH Actions"),
-    ("AI/AGENTS", "LLM APIs, Prompt Design, AI Agents, RAG, Guardrails, Google ADK"),
+    ("DEVOPS/CLOUD", "Docker, Kubernetes (GKE), AWS, GCP, Terraform, Linux, GH Actions"),
+    ("AI & ML", "LLM APIs, AI Agents, RAG, Evals, Guardrails, Machine Learning, ADK"),
 ]
 
 
-def font_face(name, fname, text):
-    f = TTFont(FONTS / fname, recalcTimestamp=False)
-    opts = Options()
-    try:
-        import brotli  # noqa: F401
-        opts.flavor = "woff2"
-        mime = "font/woff2"
-    except ImportError:
-        mime = "font/ttf"
-    opts.drop_tables += ["FFTM"]
-    sub = Subsetter(opts)
-    glyphs = (
-        text
-        + "┌┐└┘─│░▒▓█·•★⇄→✓<>/\\^_-+=()[]{}!?:;.,'\"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+def load_font(fname, size):
+    return ImageFont.truetype(str(FONTS / fname), size)
+
+
+def find_perspective_coeffs(dst_pts, src_pts):
+    """Compute 8 perspective transform coefficients mapping dst_pts -> src_pts (pure Python Gaussian elimination)."""
+    matrix = []
+    rhs = []
+    for (x, y), (u, v) in zip(dst_pts, src_pts):
+        matrix.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        rhs.append(u)
+        matrix.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        rhs.append(v)
+
+    n = 8
+    aug = [row[:] + [val] for row, val in zip(matrix, rhs)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(aug[r][col]))
+        aug[col], aug[piv] = aug[piv], aug[col]
+        div = aug[col][col]
+        aug[col] = [v / div for v in aug[col]]
+        for r in range(n):
+            if r != col:
+                fac = aug[r][col]
+                aug[r] = [aug[r][c] - fac * aug[col][c] for c in range(n + 1)]
+    return [aug[r][n] for r in range(n)]
+
+
+def warp_into_quad(src_img, canvas_size, dst_quad):
+    """Perspective-warp src_img (RGBA) onto dst_quad [(TL),(TR),(BR),(BL)] inside canvas_size."""
+    sw, sh = src_img.size
+    src_quad = [(0, 0), (sw, 0), (sw, sh), (0, sh)]
+    coeffs = find_perspective_coeffs(dst_quad, src_quad)
+    return src_img.transform(canvas_size, Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
+
+
+def draw_gloss_rect(overlay, box, radius, fill_rgba, border_rgba=(255, 255, 255, 225), gloss_alpha=75):
+    """Draw a translucent Frutiger Aero frosted glass panel with true alpha-composited specular gloss."""
+    x0, y0, x1, y1 = box
+    tmp = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
+    tdraw = ImageDraw.Draw(tmp)
+    tdraw.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=fill_rgba, outline=border_rgba, width=2)
+    overlay.alpha_composite(tmp)
+
+    gloss_h = max(8, int((y1 - y0) * 0.42))
+    g_tmp = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(g_tmp)
+    gdraw.rounded_rectangle(
+        [x0 + 2, y0 + 2, x1 - 2, y0 + gloss_h],
+        radius=max(4, radius - 2),
+        fill=(255, 255, 255, gloss_alpha),
     )
-    sub.populate(text=glyphs)
-    sub.subset(f)
-    buf = io.BytesIO()
-    f.save(buf)
-    b64 = base64.b64encode(buf.getvalue()).decode()
-    return f"@font-face{{font-family:{name};src:url(data:{mime};base64,{b64})}}"
+    overlay.alpha_composite(g_tmp)
 
 
-def svg_wrap(w, h, body, text_sample=""):
-    faces = "\n".join([
-        font_face("display", "PlusJakartaSans-Bold.ttf", text_sample),
-        font_face("sans", "PlusJakartaSans-Regular.ttf", text_sample),
-        font_face("mono", "JetBrainsMono-Regular.ttf", text_sample),
-    ])
-    grid_pattern = f"""
-<defs>
-  <pattern id="mgsGrid" width="24" height="24" patternUnits="userSpaceOnUse">
-    <path d="M 24 0 L 0 0 0 24" fill="none" stroke="{GRID}" stroke-width="0.8"/>
-  </pattern>
-</defs>
-<rect x="0" y="0" width="{w}" height="{h}" fill="{BG}"/>
-<rect x="0" y="0" width="{w}" height="{h}" fill="url(#mgsGrid)"/>
-"""
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
-        f"<style>{faces}</style>"
-        f"{grid_pattern}{body}</svg>\n"
-    )
+def draw_orb(draw, cx, cy, r, main_rgb, label=None, font=None):
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*main_rgb, 245), outline=(255, 255, 255, 240), width=2)
+    sr = max(2, int(r * 0.35))
+    draw.ellipse([cx - r // 2, cy - r // 2, cx - r // 2 + sr, cy - r // 2 + sr], fill=(255, 255, 255, 220))
+    if label and font:
+        bbox = draw.textbbox((0, 0), label, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        draw.text((cx - tw // 2, cy - th // 2 - 1), label, font=font, fill=WHITE)
 
 
-def header_top():
-    """Top HUD bar (840 x 76)."""
-    body = f"""
-  <text x="26" y="28" font-family="mono" font-size="11" fill="{TEXT}" letter-spacing="1.2">SADMAN</text>
-  <rect x="26" y="34" width="160" height="7" fill="{CREAM_SEL}"/>
-  <rect x="188" y="34" width="40" height="7" fill="{BORDER}"/>
-  <rect x="26" y="45" width="120" height="4" fill="{OLIVE}"/>
-  <rect x="26" y="56" width="18" height="8" fill="{OLIVE}"/>
-  <text x="52" y="64" font-family="display" font-size="15" fill="{TEXT}" letter-spacing="1.5">PROFILE</text>
+def build_continuous_bg():
+    ext_path = LAYERS / "layer_bg_extended.jpg"
+    if ext_path.exists():
+        ext = Image.open(ext_path).convert("RGBA").resize((W, 1260), Image.Resampling.LANCZOS)
+        # Top HERO_H (0..776): 100% unstretched pixel-perfect atrium starting at y = 180 - Y_SHIFT (140)
+        y_start = 180 - Y_SHIFT
+        hero_part = ext.crop((0, y_start, W, y_start + HERO_H))
+        # Bottom canal continuation (y = y_start + HERO_H .. 1260): smoothly extend real turquoise canal all the way to TOTAL_H!
+        canal_tail = ext.crop((0, y_start + HERO_H, W, 1260))
+        canal_stretched = canal_tail.resize((W, TOTAL_H - HERO_H), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (W, TOTAL_H), (196, 238, 250, 255))
+        canvas.paste(hero_part, (0, 0))
+        canvas.paste(canal_stretched, (0, HERO_H))
+        return canvas
 
-  <text x="814" y="28" text-anchor="end" font-family="mono" font-size="10.5" fill="{MUTED}">CODEC FREQ</text>
-  <text x="814" y="48" text-anchor="end" font-family="display" font-size="18" fill="{AMBER}">140.15</text>
-  <desc>La-Li-Lu-Le-Lo</desc>
-  <line x1="26" y1="72" x2="814" y2="72" stroke="{BORDER}" stroke-width="1"/>
-"""
-    return svg_wrap(W, 76, body, text_sample="SADMAN PROFILE CODEC FREQ 140.15")
-
-
-def build_cat_idle_gif(out_path):
-    """Build a 420 x 360 looping idle animation GIF of the 3D MGS cat render."""
-    base = Image.open(MGS_CAT_3D).convert("RGB")
-    gw, gh = 420, 360
-    # Crop inside outer MGS panel: left pad=26, right pad=10, top=4, bottom=14 -> inner 384 x 342
-    iw, ih = 384, 342
-    ix, iy = 26, 4
-    base_fit = ImageOps.fit(base, (iw + 10, ih + 10), Image.Resampling.LANCZOS, centering=(0.5, 0.38))
-
-    frames = []
-    n_frames = 24
-    for i in range(n_frames):
-        t = (i / n_frames) * 2 * math.pi
-        # Subtle idle breathing motion (vertical 2.5px + slight 1px sway)
-        dy = int(round(2.5 * math.sin(t)))
-        dx = int(round(1.0 * math.cos(t)))
-        crop = base_fit.crop((5 + dx, 5 + dy, 5 + dx + iw, 5 + dy + ih))
-
-        # Subtle warm breathing rim-light shimmer
-        bright = 1.0 + 0.03 * math.sin(t)
-        crop = ImageEnhance.Brightness(crop).enhance(bright)
-
-        canvas = Image.new("RGB", (gw, gh), (17, 20, 14))
-        draw = ImageDraw.Draw(canvas)
-        # Subtle MGS background grid lines in outer padding
-        for gx in range(0, gw, 24):
-            draw.line([(gx, 0), (gx, gh)], fill=(38, 44, 31), width=1)
-        for gy in range(0, gh, 24):
-            draw.line([(0, gy), (gw, gy)], fill=(38, 44, 31), width=1)
-
-        canvas.paste(crop, (ix, iy))
-        # Crisp MGS border frame
-        draw.rectangle([ix, iy, ix + iw - 1, iy + ih - 1], outline=(75, 83, 60), width=1)
-        # Subtle tactical corner brackets & pulsing live indicator
-        draw.line([(ix + 8, iy + 8), (ix + 22, iy + 8)], fill=(234, 226, 190), width=2)
-        draw.line([(ix + 8, iy + 8), (ix + 8, iy + 22)], fill=(234, 226, 190), width=2)
-        draw.line([(ix + iw - 23, iy + ih - 9), (ix + iw - 9, iy + ih - 9)], fill=(234, 226, 190), width=2)
-        draw.line([(ix + iw - 9, iy + ih - 23), (ix + iw - 9, iy + ih - 9)], fill=(234, 226, 190), width=2)
-        # Pulsing amber active dot
-        dot_col = (227, 152, 86) if math.sin(t) > -0.2 else (130, 90, 50)
-        draw.ellipse([ix + iw - 20, iy + 10, ix + iw - 12, iy + 18], fill=dot_col)
-
-        frames.append(canvas.quantize(colors=128, method=Image.Quantize.MEDIANCUT))
-
-    frames[0].save(
-        out_path,
-        save_all=True,
-        append_images=frames[1:],
-        duration=75,
-        loop=0,
-        optimize=True,
-    )
-
-
-def header_loadout():
-    """Right Loadout Pane (420 x 360) aligned flush 50/50 with cat_idle.gif (420 x 360)."""
-    menu_items = [
-        ("TYPESCRIPT / JAVASCRIPT", "PRIMARY ✓", True),
-        ("REACT / NEXT.JS", "FRONTEND", False),
-        ("NODE.JS / EXPRESS", "BACKEND", False),
-        ("PYTHON / AI AGENTS", "AI / LLM", False),
-        ("POSTGRESQL / MONGODB", "DATABASE", False),
-        ("REACT NATIVE / FLUTTER", "MOBILE", False),
-        ("DOCKER / KUBERNETES", "DEVOPS", False),
-        ("AWS / GCP / DIGITALOCEAN", "CLOUD", False),
-    ]
-    rows_svg = [
-        f'<rect x="8" y="4" width="386" height="26" fill="{CREAM_SEL}" stroke="{BORDER}" stroke-width="1"/>',
-        f'<text x="201" y="21" text-anchor="middle" font-family="display" font-size="11.5" fill="{DARK_INK}" letter-spacing="1.5">LOADOUT // TECH STACK</text>',
-    ]
-    for i, (label, val, selected) in enumerate(menu_items):
-        y = 38 + i * 39
-        row_bg = CREAM_SEL if selected else PANEL
-        txt_col = DARK_INK if selected else TEXT
-        swatch_col = AMBER if selected else (GREEN if i % 2 == 0 else OLIVE)
-        rows_svg.append(
-            f'<rect x="8" y="{y}" width="386" height="33" fill="{row_bg}" stroke="{BORDER}" stroke-width="1"/>'
-            f'<rect x="10" y="{y + 2}" width="52" height="29" fill="{swatch_col}"/>'
-            f'<text x="36" y="{y + 21}" text-anchor="middle" font-family="mono" font-size="10" fill="{DARK_INK}">0{i + 1}</text>'
-            f'<text x="72" y="{y + 21}" font-family="mono" font-size="12" fill="{txt_col}">{escape(label)}</text>'
-            f'<text x="384" y="{y + 21}" text-anchor="end" font-family="mono" font-size="11.5" fill="{txt_col}">{escape(val)}</text>'
-        )
-    txt = "LOADOUT TECH STACK" + "".join(l + v for l, v, _ in menu_items)
-    return svg_wrap(420, 360, "\n".join(rows_svg), text_sample=txt)
-
-
-def nav_link(btn, label, accent):
-    body = f"""
-<rect x="6" y="10" width="156" height="36" fill="{PANEL}" stroke="{BORDER}" stroke-width="1.2"/>
-<circle cx="24" cy="28" r="9" fill="{CREAM_SEL}"/>
-<text x="24" y="32" text-anchor="middle" font-family="display" font-size="10" fill="{DARK_INK}">{escape(btn)}</text>
-<text x="94" y="32" text-anchor="middle" font-family="mono" font-size="11.5" fill="{TEXT}" letter-spacing="0.8">{escape(label)}</text>
-<rect x="6" y="44" width="156" height="3" fill="{accent}"/>
-"""
-    return svg_wrap(168, 56, body, text_sample=btn + label)
-
-
-def record(stats):
-    items = [
-        ("FOLLOWERS", f"{stats.get('followers', 0):,}", CREAM_SEL),
-        ("REPO STARS", f"{stats.get('stars', 0):,}", AMBER),
-        ("PRS MERGED", f"{stats.get('prs_merged', 0):,}", GREEN),
-        ("COMMITS (INCL. PRIVATE)", f"{stats.get('contributions_all_time', 0):,}", TEXT),
-    ]
-    cols = []
-    for i, (label, val, col) in enumerate(items):
-        x = 26 + i * 199
-        cols.append(
-            f'<rect x="{x}" y="12" width="189" height="72" fill="{PANEL}" stroke="{BORDER}" stroke-width="1"/>'
-            f'<rect x="{x}" y="12" width="189" height="4" fill="{OLIVE}"/>'
-            f'<text x="{x + 14}" y="36" font-family="mono" font-size="10" fill="{MUTED}">{label}</text>'
-            f'<text x="{x + 14}" y="68" font-family="display" font-size="26" fill="{col}">{val}</text>'
-        )
-    return svg_wrap(W, 96, "".join(cols), text_sample="".join(l + v for l, v, _ in items))
+    bg_raw = Image.open(LAYERS / "layer_bg.jpg").convert("RGBA").resize((W, W), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (W, TOTAL_H), (218, 245, 255, 255))
+    canvas.paste(bg_raw.crop((0, 0, W, HERO_H)), (0, 0))
+    return canvas
 
 
 def data_end(stats):
@@ -243,7 +159,111 @@ def data_end(stats):
     return date.fromisoformat(max(days)) if days else date.today()
 
 
-def radar(stats):
+def ops(stats):
+    by_name = {r["name"]: r for r in stats.get("repos", [])}
+    out = []
+    for r in stats.get("ops", []):
+        live = by_name.get(r["name"], r)
+        langs = " · ".join(live.get("languages", [])[:2]) or "Code"
+        stars = live.get("stars", 0)
+        desc = OPS_BRIEFS.get(r["name"], r["description"])
+        out.append((r["name"], desc, f"{stars} stars · {langs}", r["url"]))
+    return out
+
+
+def build_diegetic_3d_overlay(stats):
+    """Build 3D-perspective-warped stats on balcony walls + 52-week heatmap projected into canal."""
+    layer = Image.new("RGBA", (W, TOTAL_H), (0, 0, 0, 0))
+
+    f_big = load_font("PlusJakartaSans-Bold.ttf", 40)
+    f_lbl = load_font("JetBrainsMono-Regular.ttf", 14)
+
+    # Left Curved Balcony Wall Sign (Followers + Stars)
+    left_sign = Image.new("RGBA", (320, 140), (0, 0, 0, 0))
+    draw_gloss_rect(left_sign, (4, 4, 316, 136), radius=18, fill_rgba=(6, 95, 148, 175), border_rgba=(186, 230, 253, 220), gloss_alpha=50)
+    ld = ImageDraw.Draw(left_sign)
+    ld.text((22, 18), "FOLLOWERS", font=f_lbl, fill=(224, 247, 255, 245))
+    ld.text((22, 42), f"{stats.get('followers', 0):,}", font=f_big, fill=WHITE)
+    ld.line([(160, 18), (160, 122)], fill=(255, 255, 255, 110), width=2)
+    ld.text((178, 18), "REPO STARS", font=f_lbl, fill=(224, 247, 255, 245))
+    ld.text((178, 42), f"{stats.get('stars', 0):,}", font=f_big, fill=(186, 230, 253, 255))
+    ld.text((22, 102), "LIVE GITHUB TELEMETRY", font=f_lbl, fill=(134, 239, 172, 245))
+
+    left_warped = warp_into_quad(left_sign, (W, TOTAL_H), [(18, 286 + Y_SHIFT), (222, 336 + Y_SHIFT), (222, 424 + Y_SHIFT), (18, 396 + Y_SHIFT)])
+    layer = Image.alpha_composite(layer, left_warped)
+
+    # Right Curved Balcony Wall Sign (PRs Merged + Commits)
+    right_sign = Image.new("RGBA", (340, 140), (0, 0, 0, 0))
+    draw_gloss_rect(right_sign, (4, 4, 336, 136), radius=18, fill_rgba=(15, 118, 110, 180), border_rgba=(167, 243, 208, 225), gloss_alpha=50)
+    rd = ImageDraw.Draw(right_sign)
+    rd.text((20, 18), "PRS MERGED", font=f_lbl, fill=(220, 252, 231, 245))
+    rd.text((20, 42), f"{stats.get('prs_merged', 0):,}", font=f_big, fill=(187, 247, 208, 255))
+    rd.line([(170, 18), (170, 122)], fill=(255, 255, 255, 110), width=2)
+    rd.text((186, 18), "COMMITS", font=f_lbl, fill=(220, 252, 231, 245))
+    rd.text((186, 42), f"{stats.get('contributions_all_time', 0):,}", font=f_big, fill=WHITE)
+    rd.text((20, 102), "INCL. PRIVATE REPOS", font=f_lbl, fill=(186, 230, 253, 245))
+
+    right_warped = warp_into_quad(right_sign, (W, TOTAL_H), [(624, 344 + Y_SHIFT), (826, 294 + Y_SHIFT), (826, 394 + Y_SHIFT), (624, 426 + Y_SHIFT)])
+    layer = Image.alpha_composite(layer, right_warped)
+
+    return layer
+
+
+def build_floating_3d_link_sprite(btn, label, orb_rgb, tilt_deg):
+    """Build a 3D-rotated floating Aqua Crystal/Disc button sprite (168 x 72)."""
+    card = Image.new("RGBA", (156, 48), (0, 0, 0, 0))
+    draw_gloss_rect(card, (2, 2, 154, 46), radius=22, fill_rgba=(255, 255, 255, 220), border_rgba=(255, 255, 255, 250), gloss_alpha=105)
+    cd = ImageDraw.Draw(card)
+    f_tiny = load_font("JetBrainsMono-Regular.ttf", 9)
+    f_h3 = load_font("PlusJakartaSans-Bold.ttf", 12)
+    draw_orb(cd, 22, 24, 11, orb_rgb, label=btn, font=f_tiny)
+    bbox = cd.textbbox((0, 0), label, font=f_h3)
+    tw = bbox[2] - bbox[0]
+    cd.text((38 + (148 - 38 - tw) // 2, 16), label, font=f_h3, fill=INK)
+
+    # Apply subtle 3D perspective yaw/tilt so buttons float organically in 3D space
+    out = Image.new("RGBA", (168, LINK_H), (0, 0, 0, 0))
+    # Soft floating shadow beneath button
+    sd = ImageDraw.Draw(out)
+    sd.ellipse([20, 56, 148, 66], fill=(6, 78, 115, 75))
+
+    if tilt_deg > 0:
+        quad = [(8, 8), (158, 14), (160, 56), (6, 52)]
+    elif tilt_deg < 0:
+        quad = [(10, 14), (160, 8), (162, 52), (8, 56)]
+    else:
+        quad = [(6, 10), (162, 10), (162, 54), (6, 54)]
+
+    warped = warp_into_quad(card, (168, LINK_H), quad)
+    return Image.alpha_composite(out, warped)
+
+
+def build_static_chrome(stats):
+    """Top header + 4 3D-tilted clickable project plaques + 2027 toolkit & footer."""
+    ui = Image.new("RGBA", (W, TOTAL_H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(ui)
+
+    f_h1 = load_font("PlusJakartaSans-Bold.ttf", 19)
+    f_h2 = load_font("PlusJakartaSans-Bold.ttf", 14)
+    f_h3 = load_font("PlusJakartaSans-Bold.ttf", 12)
+    f_sans = load_font("PlusJakartaSans-Regular.ttf", 12)
+    f_mono_b = load_font("JetBrainsMono-Regular.ttf", 11)
+    f_mono = load_font("JetBrainsMono-Regular.ttf", 10)
+    f_tiny = load_font("JetBrainsMono-Regular.ttf", 9)
+
+    # Top Glossy Aqua Header
+    draw_gloss_rect(ui, (24, 14, 816, 68), radius=16, fill_rgba=(3, 105, 161, 215), border_rgba=(255, 255, 255, 230), gloss_alpha=40)
+    draw_orb(draw, 54, 41, 11, (34, 197, 94))
+    draw.text((76, 21), "SADMAN YASAR SAYEM", font=f_h1, fill=WHITE)
+    draw.text((76, 44), "ONLINE // AQUATIC LOUNGE • FULL STACK, AI & 3D", font=f_mono, fill=(224, 247, 255, 255))
+    draw_gloss_rect(ui, (674, 23, 802, 59), radius=16, fill_rgba=(255, 255, 255, 55), border_rgba=(255, 255, 255, 200), gloss_alpha=35)
+    draw.text((703, 33), "AERO 2000s", font=f_h3, fill=WHITE)
+
+    # Clean Frosted Glass 52-Week Contribution Matrix Card (y = HERO_H + LINK_H .. + CITY_H)
+    cy0 = HERO_H + LINK_H
+    draw_gloss_rect(ui, (24, cy0 + 6, 816, cy0 + CITY_H - 6), radius=16, fill_rgba=(255, 255, 255, 225), border_rgba=(255, 255, 255, 245), gloss_alpha=55)
+    draw_gloss_rect(ui, (25, cy0 + 7, 815, cy0 + 38), radius=14, fill_rgba=(3, 105, 161, 235), border_rgba=(186, 230, 253, 225), gloss_alpha=40)
+
     days = stats.get("contributions", {})
     end = data_end(stats)
     first = end - timedelta(days=(end.weekday() + 1) % 7) - timedelta(weeks=52)
@@ -264,110 +284,274 @@ def radar(stats):
     q2 = counts[int(len(counts) * 0.50)] if counts else 2
     q3 = counts[int(len(counts) * 0.85)] if counts else 4
 
-    rects = []
-    ox, oy = 68, 54
-    for d in range(7):
+    draw.text((40, cy0 + 14), "AQUA TILE MATRIX // 52-WEEK ACTIVITY", font=f_h3, fill=WHITE)
+    tot_str = f"{total:,} CONTRIBUTIONS"
+    tb = draw.textbbox((0, 0), tot_str, font=f_mono)
+    draw.text((800 - (tb[2] - tb[0]), cy0 + 16), tot_str, font=f_mono, fill=(220, 252, 231, 255))
+
+    ox, oy = 68, cy0 + 48
+    for d, name in enumerate(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]):
+        draw.text((38, oy + d * 15 + 1), name, font=f_tiny, fill=INK_SOFT)
         for w in range(1, 53):
             c = grid[d][w]
             x = ox + (w - 1) * 14
             y = oy + d * 15
             if c == 0:
-                fill = BG_DARK
+                fill = (224, 244, 252, 225)
             elif c <= q1:
-                fill = "#2E3B25"
+                fill = (125, 211, 252, 245)
             elif c <= q2:
-                fill = "#4F6B3A"
+                fill = (34, 211, 238, 250)
             elif c <= q3:
-                fill = GREEN
+                fill = (2, 132, 199, 255)
             else:
-                fill = AMBER
-            rects.append(f'<rect x="{x}" y="{y}" width="11" height="11" fill="{fill}" stroke="{BG}" stroke-width="0.5"/>')
+                fill = (34, 197, 94, 255)
+            draw.rounded_rectangle([x, y, x + 11, y + 11], radius=2, fill=fill, outline=(255, 255, 255, 190), width=1)
+    draw.text((40, cy0 + 157), "RIPPLE: LOW -> MED -> HIGH -> PEAK", font=f_tiny, fill=INK_SOFT)
 
-    day_labels = "".join(
-        f'<text x="38" y="{oy + d * 15 + 9}" font-family="mono" font-size="9" fill="{MUTED}">{name}</text>'
-        for d, name in enumerate(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"])
-    )
-    body = f"""
-<rect x="26" y="10" width="788" height="178" fill="{PANEL}" stroke="{BORDER}" stroke-width="1"/>
-<text x="38" y="34" font-family="display" font-size="13" fill="{CREAM_SEL}" letter-spacing="1.2">SOLITON RADAR // 52-WEEK ACTIVITY</text>
-<text x="798" y="34" text-anchor="end" font-family="mono" font-size="11" fill="{AMBER}">{total:,} CONTRIBUTIONS</text>
-<line x1="26" y1="42" x2="814" y2="42" stroke="{BORDER}" stroke-width="1"/>
-{day_labels}
-{"".join(rects)}
-<text x="38" y="176" font-family="mono" font-size="9.5" fill="{MUTED}">SIGNAL:  LOW <tspan fill="#2E3B25">■</tspan>  MED <tspan fill="#4F6B3A">■</tspan>  HIGH <tspan fill="{GREEN}">■</tspan>  PEAK <tspan fill="{AMBER}">■</tspan></text>
-<text x="798" y="176" text-anchor="end" font-family="mono" font-size="8.5" fill="#23291C" letter-spacing="1.2">LA-LI-LU-LE-LO</text>
-"""
-    return svg_wrap(W, 200, body, text_sample=f"SOLITON RADAR 52-WEEK ACTIVITY {total} CONTRIBUTIONS SUNMONSIGNAL LA-LI-LU-LE-LO")
+    # 4 3D-Tilted Frosted Glass Project Plaques (y = cy0 + CITY_H .. + 2*OP_H)
+    oy0 = cy0 + CITY_H
+    for i, (title, desc, meta, _) in enumerate(ops(stats)[:4]):
+        col = i % 2
+        row = i // 2
+        card = Image.new("RGBA", (386, 86), (0, 0, 0, 0))
+        draw_gloss_rect(card, (2, 2, 384, 84), radius=14, fill_rgba=(255, 255, 255, 224), border_rgba=(255, 255, 255, 245), gloss_alpha=55)
+        cd = ImageDraw.Draw(card)
+        accent = (3, 105, 161, 245) if i in (0, 3) else (21, 128, 61, 245)
+        cd.rounded_rectangle([4, 4, 11, 82], radius=4, fill=accent)
+        cd.text((20, 12), title.upper(), font=f_h2, fill=INK)
+        mb = cd.textbbox((0, 0), meta, font=f_mono)
+        cd.text((372 - (mb[2] - mb[0]), 14), meta, font=f_mono, fill=accent)
+        cd.text((20, 38), desc, font=f_sans, fill=INK_SOFT)
+        cd.text((294, 62), "OPEN REPO ->", font=f_tiny, fill=AQUA)
 
+        bx = col * 420
+        by = oy0 + row * OP_H
+        # Subtle inward 3D perspective angle toward the center canal!
+        if col == 0:
+            quad = [(bx + 22, by + 6), (bx + 410, by + 10), (bx + 410, by + 94), (bx + 22, by + 98)]
+        else:
+            quad = [(bx + 10, by + 10), (bx + 398, by + 6), (bx + 398, by + 98), (bx + 10, by + 94)]
+        warped = warp_into_quad(card, (W, TOTAL_H), quad)
+        ui = Image.alpha_composite(ui, warped)
 
-def ops(stats):
-    by_name = {r["name"]: r for r in stats.get("repos", [])}
-    out = []
-    for r in stats.get("ops", []):
-        live = by_name.get(r["name"], r)
-        langs = " · ".join(live.get("languages", [])[:2]) or "Code"
-        stars = live.get("stars", 0)
-        desc = OPS_BRIEFS.get(r["name"], r["description"])
-        out.append((r["name"], desc, f"★ {stars} · {langs}", r["url"]))
-    return out
-
-
-def op_card(title, desc, meta, idx):
-    accent = AMBER if idx in (0, 3) else GREEN
-    body = f"""
-<rect x="14" y="8" width="392" height="88" fill="{PANEL}" stroke="{BORDER}" stroke-width="1"/>
-<rect x="14" y="8" width="6" height="88" fill="{accent}"/>
-<text x="30" y="30" font-family="display" font-size="14" fill="{CREAM_SEL}" letter-spacing="0.6">{escape(title.upper())}</text>
-<text x="394" y="30" text-anchor="end" font-family="mono" font-size="10.5" fill="{accent}">{escape(meta)}</text>
-<text x="30" y="54" font-family="sans" font-size="12.5" fill="{TEXT}">{escape(desc)}</text>
-<text x="394" y="82" text-anchor="end" font-family="mono" font-size="10" fill="{MUTED}">[ A ] INSPECT REPO →</text>
-"""
-    return svg_wrap(420, 104, body, text_sample=title.upper() + meta + desc + "INSPECT REPO")
-
-
-def stack():
-    rows = [
-        f'<rect x="26" y="10" width="788" height="160" fill="{PANEL}" stroke="{BORDER}" stroke-width="1"/>',
-        f'<rect x="26" y="10" width="788" height="26" fill="{OLIVE}" fill-opacity="0.28"/>',
-        f'<text x="40" y="28" font-family="display" font-size="12" fill="{CREAM_SEL}" letter-spacing="1.2">EQUIPMENT // TECH STACK</text>',
-    ]
+    # 2027 Toolkit + Footer (y = oy0 + 2*OP_H .. TOTAL_H)
+    sy0 = oy0 + OP_H * 2
+    draw = ImageDraw.Draw(ui)
+    draw_gloss_rect(ui, (24, sy0 + 6, 816, sy0 + 148), radius=16, fill_rgba=(255, 255, 255, 222), border_rgba=(255, 255, 255, 245), gloss_alpha=50)
+    draw_gloss_rect(ui, (25, sy0 + 7, 815, sy0 + 36), radius=14, fill_rgba=(21, 128, 61, 235), border_rgba=(187, 247, 208, 225), gloss_alpha=40)
+    draw.text((40, sy0 + 14), "TOOLKIT // 2027 STACK & EXPLORATIONS", font=f_h3, fill=WHITE)
     for i, (cat, items) in enumerate(STACK):
-        y = 56 + i * 23
-        rows.append(
-            f'<text x="40" y="{y}" font-family="mono" font-size="11" fill="{AMBER}">{escape(cat)}</text>'
-            f'<text x="148" y="{y}" font-family="mono" font-size="11" fill="{TEXT}">{escape(items)}</text>'
-        )
-    return svg_wrap(W, 180, "\n".join(rows), text_sample="EQUIPMENT TECH STACK" + "".join(c + i for c, i in STACK))
+        yy = sy0 + 46 + i * 19
+        draw.text((40, yy), cat, font=f_mono_b, fill=AQUA)
+        draw.text((152, yy), items, font=f_mono_b, fill=INK)
+
+    draw_gloss_rect(ui, (24, sy0 + 156, 816, sy0 + 184), radius=14, fill_rgba=(255, 255, 255, 218), border_rgba=(255, 255, 255, 240), gloss_alpha=60)
+    fmsg = "FRUTIGER AERO AQUATIC LOUNGE // AUTO-SYNCED DAILY BY GITHUB ACTIONS"
+    fb = draw.textbbox((0, 0), fmsg, font=f_tiny)
+    draw.text(((W - (fb[2] - fb[0])) // 2, sy0 + 165), fmsg, font=f_tiny, fill=INK_SOFT)
+
+    return ui
 
 
-def footer():
-    msg = "CODEC 140.15 // AUTO-SYNCED DAILY BY GITHUB ACTIONS // GITHUB.COM/SADMANYASAR"
-    body = f"""
-<line x1="26" y1="8" x2="814" y2="8" stroke="{BORDER}" stroke-width="1"/>
-<text x="420" y="32" text-anchor="middle" font-family="mono" font-size="10.5" fill="{MUTED}" letter-spacing="1">{msg}</text>
-"""
-    return svg_wrap(W, 48, body, text_sample=msg)
+def save_gif(frames, out_path, colors=128):
+    qframes = [fr.convert("RGB").quantize(colors=colors, method=Image.Quantize.MEDIANCUT) for fr in frames]
+    qframes[0].save(
+        out_path,
+        save_all=True,
+        append_images=qframes[1:],
+        duration=FRAME_MS,
+        loop=0,
+        optimize=True,
+    )
+
+
+def sharpen_rgba(img: Image.Image, radius=0.8, percent=65, threshold=2) -> Image.Image:
+    """Apply crisp unsharp mask to RGB channels while preserving exact alpha."""
+    r, g, b, a = img.split()
+    rgb = Image.merge("RGB", (r, g, b)).filter(ImageFilter.UnsharpMask(radius=radius, percent=percent, threshold=threshold))
+    sr, sg, sb = rgb.split()
+    return Image.merge("RGBA", (sr, sg, sb, a))
+
+
+def slice_3x3_magenta(path, target_size):
+    """Vectorized full-resolution (2048x2048) chroma-key + despill BEFORE LANCZOS downscaling & sharpening."""
+    sheet = np.array(Image.open(path).convert("RGBA"), dtype=np.int16)
+    r, g, b = sheet[..., 0], sheet[..., 1], sheet[..., 2]
+    m = np.minimum(r, b) - g
+
+    alpha = np.where(m > 60, 0, np.where(m > 18, np.clip(255.0 * (1.0 - (m - 18) / 42.0), 0, 255), 255)).astype(np.uint8)
+    fringe = (m > 18) & (m <= 60)
+    r_out = np.where(fringe, np.minimum(r, g + 16), r).astype(np.uint8)
+    g_out = g.astype(np.uint8)
+    b_out = np.where(fringe, np.minimum(b, g + 16), b).astype(np.uint8)
+
+    keyed = Image.fromarray(np.stack([r_out, g_out, b_out, alpha], axis=-1), mode="RGBA")
+    sw, sh = keyed.size
+    cw, ch = sw // 3, sh // 3
+    frames = []
+    for row in range(3):
+        for col in range(3):
+            cell = keyed.crop((col * cw, row * ch, (col + 1) * cw, (row + 1) * ch))
+            cell = cell.resize(target_size, Image.Resampling.LANCZOS)
+            frames.append(sharpen_rgba(cell, radius=0.8, percent=70, threshold=2))
+    return frames
 
 
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     stats = json.loads(STATS.read_text()) if STATS.exists() else {}
 
-    (ASSETS / "header_top.svg").write_text(header_top())
-    build_cat_idle_gif(ASSETS / "cat_idle.gif")
-    (ASSETS / "header_loadout.svg").write_text(header_loadout())
+    base_bg = sharpen_rgba(build_continuous_bg(), radius=0.7, percent=45, threshold=3)
+    layer_trees = sharpen_rgba(Image.open(LAYERS / "layer_trees.png").convert("RGBA").resize((W, W), Image.Resampling.LANCZOS), radius=0.8, percent=60, threshold=2)
+    layer_bubbles = Image.open(LAYERS / "layer_bubbles.png").convert("RGBA").resize((W, W), Image.Resampling.LANCZOS)
+    empty_tube_bg = Image.open(DATA / "layers" / "layer_bg.png").convert("RGBA").resize((W, W), Image.Resampling.LANCZOS)
+    # Composite the empty glass sky-tube (top 0..330) onto base_bg at Y_SHIFT so goldfish glide cleanly inside it
+    base_bg.paste(empty_tube_bg.crop((0, 0, W, 330)), (0, Y_SHIFT))
 
-    accents = [AMBER, GREEN, CREAM_SEL, AMBER, OLIVE]
-    for (fname, btn, label, _), acc in zip(LINKS, accents):
-        (ASSETS / f"{fname}.svg").write_text(nav_link(btn, label, acc))
+    # Load all four 3x3 (9-frame) despilled RGBA spritesheets!
+    tabby_frames = slice_3x3_magenta(LAYERS / "sprite_tabby.jpeg", (210, 210))
+    calico_frames = slice_3x3_magenta(LAYERS / "sprite_calico.jpeg", (156, 156))
+    kitten_frames = slice_3x3_magenta(LAYERS / "sprite_kitten.jpeg", (158, 158))
+    fish_base_frames = slice_3x3_magenta(LAYERS / "sprite_goldfish.jpeg", (128, 128))
 
-    (ASSETS / "record.svg").write_text(record(stats))
-    (ASSETS / "city.svg").write_text(radar(stats))
-    for i, (title, desc, meta, _) in enumerate(ops(stats)):
-        (ASSETS / f"op-{i + 1}.svg").write_text(op_card(title, desc, meta, i))
+    # 4 goldfish centered squarely inside the diagonal glass sky-tube at staggered sizes & phases
+    fish_specs = [
+        (44, 174, 212, 0),
+        (64, 298, 166, 3),
+        (88, 468, 96, 6),
+        (98, 654, 16, 2),
+    ]
+    fish_scaled = [
+        [fr.resize((sz, sz), Image.Resampling.LANCZOS) for fr in fish_base_frames]
+        for sz, _, _, _ in fish_specs
+    ]
 
-    (ASSETS / "stack.svg").write_text(stack())
-    (ASSETS / "footer.svg").write_text(footer())
+    diegetic_3d = build_diegetic_3d_overlay(stats)
+    static_chrome = build_static_chrome(stats)
+
+    # Pre-render 5 3D-rotated floating Aqua button sprites
+    tilts = [10, -8, 0, 8, -10]
+    link_sprites = [
+        build_floating_3d_link_sprite(btn, label, (14, 165, 233) if idx % 2 == 0 else (34, 197, 94), tilts[idx])
+        for idx, (_, btn, label, _) in enumerate(LINKS)
+    ]
+
+    bubbles = [
+        (78, 250, 12, 0.0), (168, 490, 9, 1.3), (310, 180, 14, 2.4),
+        (540, 290, 10, 3.7), (748, 430, 13, 4.9), (640, 620, 8, 5.6),
+        (110, 880, 11, 0.8), (430, 990, 13, 2.1), (720, 1110, 10, 4.1),
+        (260, 1190, 9, 5.2), (610, 810, 11, 1.9),
+    ]
+
+    f_zzz = load_font("PlusJakartaSans-Bold.ttf", 14)
+    post = AeroPostProcessor(W, TOTAL_H, HERO_H, Y_SHIFT)
+
+    full_frames = []
+    for i in range(N_FRAMES):
+        frac = i / N_FRAMES
+        t = frac * 2 * math.pi
+
+        # 1. Background with sunlit caustic shimmer + Pass 1 Shader (Caustics, Sunbeams, Edge Chromatic Aberration)
+        # Running Chromatic Aberration BEFORE trees/fish/cats keeps every foreground sprite 100% razor-sharp!
+        frame = ImageEnhance.Brightness(base_bg.convert("RGB")).enhance(1.0 + 0.025 * math.sin(t)).convert("RGBA")
+        frame = post.apply_bg_fx(frame, frac)
+
+        # 1b. Trees/palms with bolted-trunk top frond sway (zero trunk jitter!)
+        frame.alpha_composite(sway_trees_bolted(layer_trees, t), dest=(0, Y_SHIFT))
+
+        # 2. Diegetic 3D-warped Balcony Stats (part of the architecture!)
+        frame = Image.alpha_composite(frame, diegetic_3d)
+
+        # 3. 4 Goldfish with true 9-frame tail-swish spritesheet + moving glass-tube water micro-bubbles!
+        for fi, (sz, bx, by, phase) in enumerate(fish_specs):
+            f_fr = fish_scaled[fi][(i + phase) % 9]
+            dx = int(round(7 * math.sin(t + phase * 0.7)))
+            dy = int(round(-3 * math.sin(t + phase * 0.7) + 1.5 * math.cos(2 * t + phase)))
+            frame.alpha_composite(f_fr, dest=(bx + dx, by + dy + Y_SHIFT))
+        frame = Image.alpha_composite(frame, draw_tunnel_flow(W, TOTAL_H, frac, Y_SHIFT))
+
+        # 4. True 9-frame repeating spritesheet animations for all 3 cats!
+        s_idx = i % 9
+        # 4a. Sleeping Calico (real breathing, ear twitch, tail curl)
+        frame.alpha_composite(calico_frames[s_idx], dest=(54, 480 + Y_SHIFT))
+
+        # 4b. Sitting Orange Tabby (real slow blink, ear twitch, tail swish)
+        frame.alpha_composite(tabby_frames[s_idx], dest=(136, 536 + Y_SHIFT))
+
+        # 4c. Playing White Kitten (real paw-dipping cycle) + synced canal water ripples & sleep z Z!
+        fx_layer = Image.new("RGBA", (W, TOTAL_H), (0, 0, 0, 0))
+        rdraw = ImageDraw.Draw(fx_layer)
+        for zi, ztxt in enumerate(["z", "Z"]):
+            zf = (frac + zi * 0.5) % 1.0
+            zx = int(162 + zi * 12 + 6 * math.sin(t + zi))
+            zy = int(516 + Y_SHIFT - zf * 36)
+            za = int(220 * (1.0 - zf))
+            rdraw.text((zx, zy), ztxt, font=f_zzz, fill=(255, 255, 255, za))
+        # Ripples peak right after frame 4 (cell 5) paw tap!
+        rip_phase = ((s_idx - 4) % 9) / 9.0
+        for ring in range(2):
+            rf = (rip_phase + ring * 0.45) % 1.0
+            rx = int(10 + rf * 44)
+            ry = int(4 + rf * 15)
+            alpha = int(235 * (1.0 - rf))
+            rdraw.ellipse([696 - rx, 696 + Y_SHIFT - ry, 696 + rx, 696 + Y_SHIFT + ry], outline=(255, 255, 255, alpha), width=2)
+        frame = Image.alpha_composite(frame, fx_layer)
+        frame.alpha_composite(kitten_frames[s_idx], dest=(664, 560 + Y_SHIFT))
+
+        # 5. Native iridescent soap bubbles continuously rising + drifting bubbles across the whole canvas
+        bub_y1 = int(Y_SHIFT - frac * 140)
+        bub_x = int(round(8 * math.sin(t)))
+        # Fade wrap so bubbles rise smoothly
+        b_alpha = ImageEnhance.Brightness(layer_bubbles.getchannel("A")).enhance(math.sin(frac * math.pi))
+        bub_fade = layer_bubbles.copy()
+        bub_fade.putalpha(b_alpha)
+        frame.alpha_composite(bub_fade, dest=(bub_x, bub_y1))
+
+        bub_layer = Image.new("RGBA", (W, TOTAL_H), (0, 0, 0, 0))
+        bdraw = ImageDraw.Draw(bub_layer)
+        for bx, by0, r, ph in bubbles:
+            y = int((by0 - frac * 280) % TOTAL_H)
+            x = int(bx + 10 * math.sin(t + ph))
+            bdraw.ellipse([x - r, y - r, x + r, y + r], fill=(186, 238, 255, 80), outline=(255, 255, 255, 225), width=2)
+            sr = max(2, r // 3)
+            bdraw.ellipse([x - r // 2, y - r // 2, x - r // 2 + sr, y - r // 2 + sr], fill=(255, 255, 255, 240))
+        frame = Image.alpha_composite(frame, bub_layer)
+
+        # 5b. Pass 2 Shader (Dreamy PS2 Bloom + Soft Dome Lens Flare) applied after sprites, before foreground UI!
+        frame = post.apply_bloom_flare(frame, frac)
+
+        # 6. 5 Clearly Wave-Bobbing 3D-Rotated Clickable Floating Aqua Link Buttons
+        for idx, sp_btn in enumerate(link_sprites):
+            by_off = int(round(5.0 * math.sin(t + idx * 1.15)))
+            frame.alpha_composite(sp_btn, dest=(idx * 168, HERO_H + by_off))
+
+        # 7. Top header + 3D-tilted project plaques + 2027 toolkit & footer
+        frame = Image.alpha_composite(frame, static_chrome)
+        full_frames.append(frame)
+
+    # Split hero into two seamless 256-color slices (~2.7 MB each, well under GitHub's 5 MB cap, with dedicated 256 colors for the cats!)
+    mid_y = HERO_H // 2
+    save_gif([f.crop((0, 0, W, mid_y)) for f in full_frames], ASSETS / "hero_top.gif", colors=256)
+    save_gif([f.crop((0, mid_y, W, HERO_H)) for f in full_frames], ASSETS / "hero_bot.gif", colors=256)
+
+    ly0 = HERO_H
+    for idx, (fname, _, _, _) in enumerate(LINKS):
+        x0, x1 = idx * 168, (idx + 1) * 168
+        save_gif([f.crop((x0, ly0, x1, ly0 + LINK_H)) for f in full_frames], ASSETS / f"{fname}.gif", colors=192)
+
+    cy0 = HERO_H + LINK_H
+    save_gif([f.crop((0, cy0, W, cy0 + CITY_H)) for f in full_frames], ASSETS / "city.gif", colors=192)
+
+    oy0 = cy0 + CITY_H
+    for idx in range(4):
+        col, row = idx % 2, idx // 2
+        x0, x1 = col * 420, (col + 1) * 420
+        y0, y1 = oy0 + row * OP_H, oy0 + (row + 1) * OP_H
+        save_gif([f.crop((x0, y0, x1, y1)) for f in full_frames], ASSETS / f"op-{idx + 1}.gif", colors=192)
+
+    sy0 = oy0 + OP_H * 2
+    save_gif([f.crop((0, sy0, W, sy0 + STACK_H)) for f in full_frames], ASSETS / "stack_footer.gif", colors=192)
 
 
 if __name__ == "__main__":

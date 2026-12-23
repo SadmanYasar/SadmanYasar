@@ -1,6 +1,6 @@
 <!-- brief:start -->
 <div align="center">
-<img src="./assets/hero_top.gif" alt="SADMAN YASAR SAYEM — 2000s PS2 Frutiger Aero Aquatic Atrium | 38 followers, 113 stars, 96 PRs merged, 7,886 commits" width="100%" align="top">
+<img src="./assets/hero_top.gif" alt="SADMAN YASAR SAYEM — 2000s PS2 Frutiger Aero Aquatic Atrium | 36 followers, 113 stars, 97 PRs merged, 7,890 commits" width="100%" align="top">
 <img src="./assets/hero_bot.gif" alt="Animated PS2 Low-Poly Cats by the Turquoise Canal" width="100%" align="top">
 <a href="https://www.sadmanyasar.site"><img src="./assets/link-portfolio.gif" alt="PORTFOLIO" width="20%" align="top"></a><a href="https://github.com/SadmanYasar"><img src="./assets/link-github.gif" alt="GITHUB" width="20%" align="top"></a><a href="https://www.linkedin.com/in/sadman-yasar-sayem"><img src="./assets/link-linkedin.gif" alt="LINKEDIN" width="20%" align="top"></a><a href="https://www.sadmanyasar.site"><img src="./assets/link-blog.gif" alt="BLOG" width="20%" align="top"></a><a href="mailto:sadmanyasarsayem@gmail.com"><img src="./assets/link-email.gif" alt="EMAIL" width="20%" align="top"></a>
 <img src="./assets/city.gif" alt="Aqua Tile Matrix: 52-Week Activity" width="100%" align="top">

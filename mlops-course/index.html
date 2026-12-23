@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MLOps &amp; LLMOps with Kubernetes — Hands-On Course</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #171a23;
+      --surface-2: #1f2430;
+      --border: #2a3040;
+      --text: #e6e9f2;
+      --muted: #98a2b3;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --code-bg: #0b0d12;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    aside {
+      width: 290px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 18px;
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .brand-badge {
+      display: inline-block;
+      width: fit-content;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #a5b4fc;
+      background: var(--accent-soft);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .brand h1 {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }
+
+    .progress-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .progress-bar {
+      height: 7px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width 0.25s ease;
+    }
+
+    nav {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .nav-btn {
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-btn:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.4);
+      color: #fff;
+    }
+
+    .nav-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .nav-btn.active .nav-meta {
+      color: #c7d2fe;
+    }
+
+    .budget-note {
+      margin-top: auto;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--green-soft);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 12px;
+      border-radius: 10px;
+    }
+
+    .budget-note strong { color: #6ee7b7; }
+
+    /* Main content */
+    main {
+      margin-left: 290px;
+      flex: 1;
+      padding: 44px 56px 96px;
+      max-width: 980px;
+    }
+
+    .chapter { display: none; animation: fadeIn 0.2s ease; }
+    .chapter.active { display: block; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .chapter-tag {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #a5b4fc;
+      margin-bottom: 6px;
+    }
+
+    h2 {
+      font-size: 30px;
+      font-weight: 750;
+      letter-spacing: -0.025em;
+      margin-bottom: 12px;
+    }
+
+    .lead {
+      font-size: 16px;
+      color: var(--muted);
+      margin-bottom: 26px;
+    }
+
+    h3 {
+      font-size: 19px;
+      font-weight: 650;
+      margin: 30px 0 10px;
+      color: #fff;
+    }
+
+    p { margin-bottom: 14px; color: #d5dae6; }
+
+    ul, ol { margin: 0 0 16px 20px; color: #d5dae6; }
+    li { margin-bottom: 6px; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--surface-2);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: #c7d2fe;
+    }
+
+    .code-wrap {
+      position: relative;
+      margin: 14px 0 20px;
+    }
+
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { color: #fff; border-color: var(--accent); }
+
+    .callout {
+      border-radius: var(--radius);
+      padding: 15px 18px;
+      margin: 18px 0 22px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+
+    .callout.tip {
+      background: var(--green-soft);
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+
+    .callout.warn {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .callout.info {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.35);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 5px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .callout.tip .callout-title { color: #6ee7b7; }
+    .callout.warn .callout-title { color: #fcd34d; }
+    .callout.info .callout-title { color: #a5b4fc; }
+
+    /* Exercise Card */
+    .exercise {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin: 22px 0;
+    }
+
+    .exercise.done {
+      border-left-color: var(--green);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.05), var(--surface));
+    }
+
+    .exercise-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .exercise-title {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .check-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      background: var(--surface-2);
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .check-label input {
+      accent-color: var(--green);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 18px;
+    }
+
+    .pill {
+      font-size: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      color: #cbd5e1;
+    }
+
+    .chapter-footer {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 40px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn.secondary {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .btn:hover { opacity: 0.92; }
+
+    @media (max-width: 860px) {
+      body { flex-direction: column; }
+      aside { position: static; width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+      main { margin-left: 0; padding: 28px 20px 64px; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <span class="brand-badge">Hands-On Course</span>
+      <h1>MLOps &amp; LLMOps with Kubernetes</h1>
+    </div>
+
+    <div class="progress-box">
+      <div class="progress-header">
+        <span>Course Progress</span>
+        <span id="progress-text">0 / 15 Exercises</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+
+    <nav id="chapter-nav">
+      <button class="nav-btn active" data-target="ch0">
+        <span>0. Course Overview</span>
+        <span class="nav-meta">Architecture &amp; GCP Budget Plan</span>
+      </button>
+      <button class="nav-btn" data-target="ch1">
+        <span>1. Experiment Tracking &amp; Data</span>
+        <span class="nav-meta">uv, FastAPI, MLflow, DVC • RM0</span>
+      </button>
+      <button class="nav-btn" data-target="ch2">
+        <span>2. Automated ML Pipelines</span>
+        <span class="nav-meta">Prefect / K8s Jobs, CI Evals • RM0</span>
+      </button>
+      <button class="nav-btn" data-target="ch3">
+        <span>3. Model Serving &amp; GitOps</span>
+        <span class="nav-meta">ArgoCD, KServe, Canary • RM0</span>
+      </button>
+      <button class="nav-btn" data-target="ch4">
+        <span>4. LLMOps on GKE Spot GPUs</span>
+        <span class="nav-meta">Terraform L4 GPU, vLLM • ~RM50</span>
+      </button>
+      <button class="nav-btn" data-target="ch5">
+        <span>5. Observability &amp; Drift</span>
+        <span class="nav-meta">Prometheus, Evidently, Auto-Retrain</span>
+      </button>
+    </nav>
+
+    <div class="budget-note">
+      <strong>GCP Credit Guard:</strong> Chapters 1–3 &amp; 5 run 100% locally on <code>k3d</code> (RM0). Chapter 4 uses Spot L4 GPUs (~RM1.50/hr) scaled to <code>0</code> when idle.
+    </div>
+  </aside>
+
+  <main>
+    <!-- CHAPTER 0 -->
+    <section id="ch0" class="chapter active">
+      <div class="chapter-tag">Start Here</div>
+      <h2>Welcome to MLOps &amp; LLMOps with Kubernetes</h2>
+      <p class="lead">
+        You already know how to ship microservices with Docker, Kubernetes, ArgoCD, Terraform, Istio, and Knative. This course teaches you how to apply those exact superpowers to Machine Learning models and Open-Source LLMs.
+      </p>
+
+      <div class="callout info">
+        <div class="callout-title">How This Course Works (Just Like DevOps with Kubernetes)</div>
+        You will create a new repo called <code>mlops-submissions</code> and evolve <strong>one real project</strong> across 5 chapters—starting from a simple local scikit-learn/PyTorch model, adding MLflow + DVC, deploying it with GitOps + KServe, and finishing by serving an Open-Source LLM (Qwen 2.5 / Llama 3) on GKE Spot GPUs with live drift monitoring. Tag each completed exercise (<code>1.1</code>, <code>1.2</code>, ... <code>5.3</code>)!
+      </div>
+
+      <h3>What You'll Build</h3>
+      <div class="pill-row">
+        <span class="pill">uv + FastAPI</span>
+        <span class="pill">MLflow Registry</span>
+        <span class="pill">DVC + GCS</span>
+        <span class="pill">k3d + ArgoCD</span>
+        <span class="pill">KServe (Knative + Istio)</span>
+        <span class="pill">Terraform Spot L4 GPU</span>
+        <span class="pill">vLLM Open-Source LLM</span>
+        <span class="pill">Prometheus + Evidently AI</span>
+      </div>
+
+      <h3>The Core Mental Shift: DevOps vs. MLOps</h3>
+      <p>
+        In standard DevOps, a release is just <strong>Code</strong>. In MLOps, every production behavior depends on three moving parts:
+      </p>
+      <ul>
+        <li><strong>Code:</strong> Training scripts, feature engineering, FastAPI/vLLM serving code (tracked in <strong>Git</strong>).</li>
+        <li><strong>Data:</strong> Training datasets, evaluation sets (tracked in <strong>GCS + DVC</strong>, never Git).</li>
+        <li><strong>Model Weights:</strong> Trained <code>.pkl</code> / <code>.pt</code> / <code>.safetensors</code> files (tracked in <strong>MLflow / GCS</strong>, never inside Docker images).</li>
+      </ul>
+
+      <div class="chapter-footer">
+        <span></span>
+        <button class="btn" onclick="goTo('ch1')">Start Chapter 1 &rarr;</button>
+      </div>
+    </section>
+
+    <!-- CHAPTER 1 -->
+    <section id="ch1" class="chapter">
+      <div class="chapter-tag">Chapter 1 • Local (RM0)</div>
+      <h2>Experiment Tracking, Data Versioning &amp; Serving</h2>
+      <p class="lead">
+        Stop training models in messy notebooks with <code>model_final_v2_REAL.pkl</code>. Learn how real teams track experiments, version datasets, and serve predictions cleanly.
+      </p>
+
+      <h3>Why MLflow + DVC?</h3>
+      <p>
+        When you tune hyperparameters or swap features, you need to know <em>exactly</em> which dataset, Git commit, and hyperparameters produced your best accuracy. <strong>MLflow</strong> is "Git for ML runs and models", while <strong>DVC</strong> keeps large datasets in Google Cloud Storage while storing tiny pointer files (<code>.dvc</code>) in Git.
+      </p>
+
+      <div class="exercise" data-ex="1.1">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 1.1 — Reproducible Training &amp; FastAPI Inference</div>
+          <label class="check-label"><input type="checkbox" data-check="1.1" /> Done</label>
+        </div>
+        <p>Initialize a clean Python project with <code>uv</code>, train a lightweight classifier (e.g. Iris or Titanic from Kaggle) with <code>scikit-learn</code>, save it, and expose a <code>POST /predict</code> endpoint with FastAPI.</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>uv init mlops-app && cd mlops-app
+uv add scikit-learn "fastapi[standard]" joblib mlflow dvc dvc-gs</code></pre>
+        </div>
+        <ul>
+          <li>Create <code>train.py</code> that trains a RandomForest model and saves <code>model.joblib</code>.</li>
+          <li>Create <code>serve.py</code> with FastAPI (<code>POST /predict</code> and <code>GET /healthz</code>).</li>
+          <li>Test locally with <code>curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{"features":[5.1,3.5,1.4,0.2]}'</code>.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="1.2">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 1.2 — MLflow Tracking &amp; Model Registry</div>
+          <label class="check-label"><input type="checkbox" data-check="1.2" /> Done</label>
+        </div>
+        <p>Start a local MLflow tracking server and log at least 3 runs with different hyperparameters (<code>n_estimators</code>, <code>max_depth</code>).</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code># Start MLflow UI at http://localhost:5000
+uv run mlflow server --host 127.0.0.1 --port 5000</code></pre>
+        </div>
+        <ul>
+          <li>In <code>train.py</code>, wrap training in <code>with mlflow.start_run():</code> and log <code>mlflow.log_params()</code>, <code>mlflow.log_metric("accuracy", acc)</code>, and <code>mlflow.sklearn.log_model()</code>.</li>
+          <li>In the MLflow UI, compare all 3 runs and register the best model as <code>iris-classifier</code> with alias <code>@champion</code>.</li>
+          <li>Update <code>serve.py</code> to load <code>models:/iris-classifier@champion</code> instead of a local file.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="1.3">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 1.3 — Data Versioning with DVC + GCS</div>
+          <label class="check-label"><input type="checkbox" data-check="1.3" /> Done</label>
+        </div>
+        <p>Create a GCS bucket (costs pennies) and use DVC so your dataset is never committed directly to Git.</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>dvc init
+dvc add data/dataset.csv
+dvc remote add -d gcs gs://your-mlops-data-bucket/dvc-store
+dvc push
+git add data/dataset.csv.dvc .gitignore .dvc/config
+git commit -m "feat: track dataset with DVC on GCS"</code></pre>
+        </div>
+        <p><strong>Verify:</strong> Delete <code>data/dataset.csv</code> locally, run <code>dvc pull</code>, and watch it restore cleanly from GCS.</p>
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn secondary" onclick="goTo('ch0')">&larr; Overview</button>
+        <button class="btn" onclick="goTo('ch2')">Chapter 2: Pipelines &rarr;</button>
+      </div>
+    </section>
+
+    <!-- CHAPTER 2 -->
+    <section id="ch2" class="chapter">
+      <div class="chapter-tag">Chapter 2 • k3d (RM0)</div>
+      <h2>Automated ML Pipelines &amp; CI Eval Gates</h2>
+      <p class="lead">
+        In production, nobody runs <code>python train.py</code> on their laptop. You containerize training, orchestrate multi-step workflows, and block bad models in CI.
+      </p>
+
+      <div class="callout tip">
+        <div class="callout-title">Connection to DevOps with Kubernetes</div>
+        A Kubernetes <code>Job</code> or <code>CronJob</code> (which you used for DB backups in Part 3!) is the exact primitive used to run containerized ML training steps.
+      </div>
+
+      <div class="exercise" data-ex="2.1">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 2.1 — Separate Training &amp; Inference Dockerfiles</div>
+          <label class="check-label"><input type="checkbox" data-check="2.1" /> Done</label>
+        </div>
+        <p>Training images need heavy libraries (<code>pandas</code>, <code>torch</code>, <code>datasets</code>), while serving images should stay lean and fast.</p>
+        <ul>
+          <li>Create <code>Dockerfile.train</code> (runs <code>train.py</code> and uploads the trained model to GCS/MLflow).</li>
+          <li>Create <code>Dockerfile.serve</code> (runs FastAPI on port <code>8000</code>, downloading the model at startup via <code>MODEL_URI</code>).</li>
+          <li>Verify the serving image does <strong>not</strong> contain model weights inside its Docker layers.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="2.2">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 2.2 — Orchestrate a Pipeline (Prefect or K8s Jobs)</div>
+          <label class="check-label"><input type="checkbox" data-check="2.2" /> Done</label>
+        </div>
+        <p>Break training into 3 clean steps: <code>validate_data()</code> &rarr; <code>train_model()</code> &rarr; <code>evaluate_model()</code>.</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>uv add prefect
+# Decorate each step with @task(retries=2) and wrap them in @flow</code></pre>
+        </div>
+        <ul>
+          <li>Fail the pipeline automatically if <code>accuracy &lt; 0.90</code> (quality gate!).</li>
+          <li>Bonus: Run the training container as a Kubernetes <code>Job</code> inside a local <code>k3d</code> cluster.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="2.3">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 2.3 — GitHub Actions CI for ML (Eval Gate)</div>
+          <label class="check-label"><input type="checkbox" data-check="2.3" /> Done</label>
+        </div>
+        <p>Create <code>.github/workflows/ml-ci.yaml</code> that runs on every Pull Request:</p>
+        <ul>
+          <li>Runs unit tests on your preprocessing/feature code (<code>pytest</code>).</li>
+          <li>Runs a fast smoke-train + evaluation check and prints the accuracy score as a PR comment (similar to how your Terraform workflow posted <code>terraform plan</code>!).</li>
+          <li>Only builds &amp; pushes the serving image when merged to <code>main</code> and accuracy exceeds your threshold.</li>
+        </ul>
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn secondary" onclick="goTo('ch1')">&larr; Chapter 1</button>
+        <button class="btn" onclick="goTo('ch3')">Chapter 3: Serving &amp; GitOps &rarr;</button>
+      </div>
+    </section>
+
+    <!-- CHAPTER 3 -->
+    <section id="ch3" class="chapter">
+      <div class="chapter-tag">Chapter 3 • k3d (RM0)</div>
+      <h2>Model Serving, GitOps &amp; Canary Rollouts</h2>
+      <p class="lead">
+        Combine everything you learned in Parts 4 &amp; 5: deploy ML models via ArgoCD, serve them with KServe (built on Knative + Istio), and roll out new model versions safely with canary traffic splitting.
+      </p>
+
+      <div class="exercise" data-ex="3.1">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 3.1 — GitOps Model Promotion (ArgoCD + Kustomize)</div>
+          <label class="check-label"><input type="checkbox" data-check="3.1" /> Done</label>
+        </div>
+        <p>Set up Kustomize overlays (<code>staging/</code> and <code>prod/</code>) managed by ArgoCD on <code>k3d</code>.</p>
+        <ul>
+          <li>Pass <code>MODEL_URI: gs://your-bucket/models/v1/model.joblib</code> via a <code>ConfigMap</code>.</li>
+          <li>Use an <code>initContainer</code> (just like Exercise 5.4!) to download <code>MODEL_URI</code> into a shared <code>emptyDir</code> volume before FastAPI starts.</li>
+          <li>Promote <code>v2</code> by changing only <strong>one line</strong> in <code>overlays/staging/kustomization.yaml</code> and watching ArgoCD roll it out.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="3.2">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 3.2 — Serverless Model Serving with KServe</div>
+          <label class="check-label"><input type="checkbox" data-check="3.2" /> Done</label>
+        </div>
+        <p><strong>KServe</strong> is the Kubernetes-native model serving standard—and it runs directly on top of <strong>Knative + Istio</strong> (which you already mastered in Part 5!).</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: iris-model
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: sklearn
+      storageUri: "gs://kfserving-examples/models/sklearn/1.0/model"</code></pre>
+        </div>
+        <ul>
+          <li>Deploy an <code>InferenceService</code> on <code>k3d</code> (RawDeployment mode for lightweight local testing, or Serverless mode with Knative).</li>
+          <li>Send a prediction request and observe automatic scaling.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="3.3">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 3.3 — Canary Model Rollout (90% v1 / 10% v2)</div>
+          <label class="check-label"><input type="checkbox" data-check="3.3" /> Done</label>
+        </div>
+        <p>Just like your <code>greeter</code> 75/25 split in Exercise 5.3, deploy <code>model-v1</code> and <code>model-v2</code> and route <strong>90%</strong> of traffic to <code>v1</code> and <strong>10%</strong> to <code>v2</code> using Istio Gateway API <code>HTTPRoute</code> (or KServe's <code>canaryTrafficPercent: 10</code>).</p>
+        <ul>
+          <li>Verify the traffic split in Kiali or via a 50-request <code>curl</code> loop logging model version headers.</li>
+        </ul>
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn secondary" onclick="goTo('ch2')">&larr; Chapter 2</button>
+        <button class="btn" onclick="goTo('ch4')">Chapter 4: LLMOps on GKE &rarr;</button>
+      </div>
+    </section>
+
+    <!-- CHAPTER 4 -->
+    <section id="ch4" class="chapter">
+      <div class="chapter-tag">Chapter 4 • GKE Spot GPUs (~RM30–50)</div>
+      <h2>LLMOps: Serving Open-Source LLMs on GKE</h2>
+      <p class="lead">
+        Now put your remaining GCP credits to work! Provision a Spot GPU node pool with Terraform, serve an open-source LLM with <strong>vLLM</strong>, and run automated LLM evaluations.
+      </p>
+
+      <div class="callout warn">
+        <div class="callout-title">GCP Credit Safety Rule</div>
+        An NVIDIA L4 Spot GPU (<code>g2-standard-4</code>) costs ~<strong>RM1.50/hour</strong>. Always set <code>spot = true</code> and <code>node_count = 0</code> (or run <code>terraform destroy</code>) the moment you finish testing!
+      </div>
+
+      <div class="exercise" data-ex="4.1">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 4.1 — Terraform Spot GPU Node Pool</div>
+          <label class="check-label"><input type="checkbox" data-check="4.1" /> Done</label>
+        </div>
+        <p>Add a dedicated GPU node pool in Terraform with <code>spot = true</code> and <code>node_count = 0</code> by default:</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>resource "google_container_node_pool" "gpu_pool" {
+  name       = "gpu-pool"
+  location   = var.zone
+  cluster    = google_container_cluster.primary.name
+  node_count = var.gpu_node_count # 0 when idle, 1 when testing
+
+  node_config {
+    machine_type = "g2-standard-4"
+    spot         = true
+    guest_accelerator {
+      type  = "nvidia-l4"
+      count = 1
+      gpu_driver_installation_config {
+        gpu_driver_version = "DEFAULT"
+      }
+    }
+  }
+}</code></pre>
+        </div>
+        <ul>
+          <li>Apply with <code>gpu_node_count = 1</code> and verify <code>nvidia.com/gpu: 1</code> appears in <code>kubectl describe node</code>.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="4.2">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 4.2 — Serve Qwen 2.5 / Llama 3 with vLLM + External Secrets</div>
+          <label class="check-label"><input type="checkbox" data-check="4.2" /> Done</label>
+        </div>
+        <p>Deploy <strong>vLLM</strong> (<code>vllm/vllm-openai:latest</code>) requesting <code>nvidia.com/gpu: 1</code> and pulling <code>HF_TOKEN</code> from GCP Secret Manager via External Secrets Operator.</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code># Test your live OpenAI-compatible LLM endpoint via port-forward!
+kubectl port-forward svc/vllm-svc 8000:8000
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"Qwen/Qwen2.5-3B-Instruct","messages":[{"role":"user","content":"Explain GitOps in 2 sentences."}]}'</code></pre>
+        </div>
+      </div>
+
+      <div class="exercise" data-ex="4.3">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 4.3 — Automated LLM Eval Gate &amp; Cost Teardown</div>
+          <label class="check-label"><input type="checkbox" data-check="4.3" /> Done</label>
+        </div>
+        <p>Write a Python eval script (<code>eval_llm.py</code>) with 10 golden test prompts (checking JSON format, accuracy, and latency &lt; 3s) and run it against your vLLM endpoint.</p>
+        <ul>
+          <li>Record tokens/sec and p95 latency in your README.</li>
+          <li><strong>Teardown:</strong> Set <code>gpu_node_count = 0</code> (or <code>terraform destroy</code>) and confirm 0 GPUs are running in GCP Console.</li>
+        </ul>
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn secondary" onclick="goTo('ch3')">&larr; Chapter 3</button>
+        <button class="btn" onclick="goTo('ch5')">Chapter 5: Observability &amp; Drift &rarr;</button>
+      </div>
+    </section>
+
+    <!-- CHAPTER 5 -->
+    <section id="ch5" class="chapter">
+      <div class="chapter-tag">Chapter 5 • Local or GKE</div>
+      <h2>ML Observability, Drift Detection &amp; Auto-Retraining</h2>
+      <p class="lead">
+        Unlike normal APIs, ML models fail <strong>silently</strong>: HTTP returns <code>200 OK</code>, CPU is fine, but accuracy drops because real-world data changed. Learn how to catch and fix drift automatically.
+      </p>
+
+      <div class="exercise" data-ex="5.1">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 5.1 — Prometheus + Grafana Metrics for ML/LLM Serving</div>
+          <label class="check-label"><input type="checkbox" data-check="5.1" /> Done</label>
+        </div>
+        <p>Instrument your FastAPI app with <code>prometheus-fastapi-instrumentator</code> (or scrape vLLM's built-in <code>/metrics</code> endpoint).</p>
+        <ul>
+          <li>Track <strong>request latency (p50/p95)</strong>, <strong>prediction class distribution</strong>, and (for LLMs) <strong>time-to-first-token (TTFT)</strong> and <strong>tokens/second</strong>.</li>
+          <li>Build a Grafana dashboard and take a screenshot for your repo.</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="5.2">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 5.2 — Data Drift Detection with Evidently AI</div>
+          <label class="check-label"><input type="checkbox" data-check="5.2" /> Done</label>
+        </div>
+        <p>Compare your training reference dataset against simulated shifted production inputs using <strong>Evidently AI</strong>.</p>
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>uv add evidently
+# Generate an HTML DataDriftPreset report comparing reference_df vs current_df</code></pre>
+        </div>
+        <ul>
+          <li>Schedule the drift check as a Kubernetes <code>CronJob</code> that outputs a drift score (and sends a Slack alert if drift &gt; 0.3, reusing your Slack webhook skills from Part 4!).</li>
+        </ul>
+      </div>
+
+      <div class="exercise" data-ex="5.3">
+        <div class="exercise-head">
+          <div class="exercise-title">Exercise 5.3 — Capstone: Closed-Loop MLOps Architecture</div>
+          <label class="check-label"><input type="checkbox" data-check="5.3" /> Done</label>
+        </div>
+        <p>Tie the entire system together and document it as a portfolio case study:</p>
+        <ul>
+          <li><strong>Drift detected</strong> &rarr; triggers a GitHub Actions <code>workflow_dispatch</code> retraining job &rarr; logs new model in MLflow &rarr; if accuracy beats <code>@champion</code>, opens a PR updating <code>MODEL_URI</code> in your GitOps config repo &rarr; ArgoCD deploys a canary rollout.</li>
+          <li>Publish your architecture diagram, screenshots, and cost breakdown to your blog!</li>
+        </ul>
+      </div>
+
+      <div class="chapter-footer">
+        <button class="btn secondary" onclick="goTo('ch4')">&larr; Chapter 4</button>
+        <button class="btn" onclick="goTo('ch0')">Back to Overview</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "mlops_k8s_course_progress_v1";
+
+    function loadProgress() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveProgress(state) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function updateProgressUI() {
+      const checks = document.querySelectorAll('input[data-check]');
+      const state = loadProgress();
+      let done = 0;
+
+      checks.forEach((cb) => {
+        const id = cb.dataset.check;
+        cb.checked = !!state[id];
+        const card = cb.closest('.exercise');
+        if (cb.checked) {
+          done++;
+          card.classList.add('done');
+        } else {
+          card.classList.remove('done');
+        }
+      });
+
+      const total = checks.length;
+      document.getElementById('progress-text').textContent = `${done} / ${total} Exercises`;
+      document.getElementById('progress-fill').style.width = `${(done / total) * 100}%`;
+    }
+
+    document.querySelectorAll('input[data-check]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const state = loadProgress();
+        state[cb.dataset.check] = cb.checked;
+        saveProgress(state);
+        updateProgressUI();
+      });
+    });
+
+    function goTo(chapterId) {
+      document.querySelectorAll('.chapter').forEach((s) => s.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+      document.getElementById(chapterId).classList.add('active');
+      const btn = document.querySelector(`.nav-btn[data-target="${chapterId}"]`);
+      if (btn) btn.classList.add('active');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => goTo(btn.dataset.target));
+    });
+
+    function copyCode(btn) {
+      const code = btn.parentElement.querySelector('pre code').innerText;
+      navigator.clipboard.writeText(code).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => (btn.textContent = orig), 1400);
+      });
+    }
+
+    updateProgressUI();
+  </script>
+</body>
+</html>

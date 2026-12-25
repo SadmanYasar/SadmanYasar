@@ -2549,10 +2549,11 @@
   "2026-12-21": 0,
   "2026-12-22": 4,
   "2026-12-23": 1,
-  "2026-12-24": 17
+  "2026-12-24": 17,
+  "2026-12-25": 10
  },
- "contributions_all_time": 7907,
- "contributions_this_year": 3230,
+ "contributions_all_time": 7917,
+ "contributions_this_year": 3240,
  "created_at": "2020-06-27T20:55:14Z",
  "followers": 36,
  "login": "SadmanYasar",
@@ -2605,8 +2606,8 @@
    "url": "https://github.com/SadmanYasar/3D-cat-art-museum"
   }
  ],
- "prs_merged": 99,
- "prs_total": 104,
+ "prs_merged": 103,
+ "prs_total": 110,
  "repos": [
   {
    "description": "Keep track of orders and quickly create CSV files using autofill from text input.",
@@ -2970,6 +2971,19 @@
    "name": "Project-Mayhem",
    "stars": 2,
    "url": "https://github.com/SadmanYasar/Project-Mayhem"
+  },
+  {
+   "description": "CuePilot \u2014 AI-Directed Demo Studio",
+   "forks": 0,
+   "languages": [
+    "JavaScript",
+    "TypeScript",
+    "HTML",
+    "CSS"
+   ],
+   "name": "cuepilot",
+   "stars": 1,
+   "url": "https://github.com/SadmanYasar/cuepilot"
   },
   {
    "description": "",
@@ -3787,22 +3801,10 @@
    "name": "Country-finder-codesandbox",
    "stars": 0,
    "url": "https://github.com/SadmanYasar/Country-finder-codesandbox"
-  },
-  {
-   "description": "",
-   "forks": 0,
-   "languages": [
-    "ShaderLab",
-    "HLSL",
-    "C#"
-   ],
-   "name": "Data-Persistence-Project-Unity",
-   "stars": 0,
-   "url": "https://github.com/SadmanYasar/Data-Persistence-Project-Unity"
   }
  ],
- "stars": 114,
- "streak_current": 3,
+ "stars": 115,
+ "streak_current": 4,
  "streak_longest": 46,
  "years": [
   2020,
